@@ -32,17 +32,22 @@ export async function categorizeBatch(
   items: { item: string; place: string; amount: number; purpose?: string }[],
   categories: Category[]
 ): Promise<CategorizationResult[]> {
-  // 순서 보장을 위해 순차 처리 (병렬 시 API 레이트 리밋 고려)
-  const results: CategorizationResult[] = [];
-  for (const it of items) {
-    try {
-      const result = await categorizeExpense({ ...it, categories });
-      results.push(result);
-    } catch {
-      // 개별 실패 시 기본값으로 채움
-      results.push({ category: null, purpose: null, confidence: 0, reason: '분류 실패' });
+  // 4건씩 동시 처리 (레이트 리밋 고려), 결과는 입력 순서대로
+  const CONCURRENCY = 4;
+  const results: CategorizationResult[] = new Array(items.length);
+  let next = 0;
+  async function worker() {
+    while (next < items.length) {
+      const i = next++;
+      try {
+        results[i] = await categorizeExpense({ ...items[i], categories });
+      } catch {
+        // 개별 실패 시 기본값으로 채움
+        results[i] = { category: null, purpose: null, confidence: 0, reason: '분류 실패' };
+      }
     }
   }
+  await Promise.all(Array.from({ length: Math.min(CONCURRENCY, items.length) }, worker));
   return results;
 }
 

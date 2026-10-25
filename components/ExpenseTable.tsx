@@ -92,7 +92,7 @@ export default function ExpenseTable() {
   const {
     expenses, categories, persons,
     selectedYear, selectedMonth, filter,
-    addExpense, updateExpense, deleteExpense, deleteExpenses,
+    addExpense, updateExpense, updateExpenses, deleteExpense, deleteExpenses,
   } = useBudgetStore();
 
   const monthExpenses = getMonthExpenses(expenses, selectedYear, selectedMonth);
@@ -234,6 +234,8 @@ export default function ExpenseTable() {
     let updates: Partial<Expense> = {};
     switch (field) {
       case 'amount': updates = { amount: parseAmount(rawValue) }; break;
+      // 직접 고른 종류는 확인된 것으로 보고 ⚠️ 제거
+      case 'category': updates = { category: rawValue, categoryConfidence: 1 }; break;
       case 'date': {
         const m = rawValue.match(/(\d{1,2})월\s*(\d{1,2})일/);
         updates = m
@@ -320,6 +322,48 @@ export default function ExpenseTable() {
     newRow.item.includes('정산');
   const filteredCats = (purpose: Purpose) =>
     categories.filter((c) => c.purpose === purpose).sort((a, b) => a.name.localeCompare(b.name, 'ko'));
+
+  // ── 선택 항목 사용목적·종류 일괄 변경 (내역·구매처·메모는 그대로) ──
+  function bulkSetPurpose(purpose: Purpose) {
+    const ids = Array.from(checkIds);
+    updateExpenses(ids, (e) => ({
+      purpose,
+      // 바뀐 사용목적에 없는 종류면 비움
+      category: categories.some((c) => c.purpose === purpose && c.name === e.category) ? e.category : '',
+      categoryConfidence: 1,
+    }));
+    toast.success(`${ids.length}개를 ${purpose}으로 바꿨어요`, { duration: 1500 });
+  }
+  function bulkSetCategory(value: string) {
+    const [purpose, category] = value.split('|') as [Purpose, string];
+    const ids = Array.from(checkIds);
+    updateExpenses(ids, () => ({ purpose, category, categoryConfidence: 1 }));
+    toast.success(`${ids.length}개를 ${purpose} · ${category}(으)로 바꿨어요`, { duration: 1500 });
+  }
+  const bulkEditControls = (
+    <div className="flex items-center gap-2">
+      <select
+        value=""
+        onChange={(e) => e.target.value && bulkSetPurpose(e.target.value as Purpose)}
+        className="text-xs border border-gray-200 rounded-lg px-2 py-1 bg-white cursor-pointer"
+      >
+        <option value="">사용목적 변경</option>
+        {PURPOSES.map((p) => <option key={p} value={p}>{p}</option>)}
+      </select>
+      <select
+        value=""
+        onChange={(e) => e.target.value && bulkSetCategory(e.target.value)}
+        className="text-xs border border-gray-200 rounded-lg px-2 py-1 bg-white cursor-pointer"
+      >
+        <option value="">종류 변경</option>
+        {PURPOSES.map((p) => (
+          <optgroup key={p} label={p}>
+            {filteredCats(p).map((c) => <option key={c.id} value={`${p}|${c.name}`}>{c.name}</option>)}
+          </optgroup>
+        ))}
+      </select>
+    </div>
+  );
   const colSpanTotal = persons.length !== 1 ? 11 : 10;
 
   // ── 셀 렌더 ──────────────────────────────────────
@@ -457,7 +501,7 @@ export default function ExpenseTable() {
       <div>
         {/* ── 일괄 삭제 툴바 ── */}
         {someChecked && (
-          <div className="flex items-center gap-3 px-4 py-2.5 bg-red-50 border-b border-red-200">
+          <div className="flex flex-wrap items-center gap-3 px-4 py-2.5 bg-red-50 border-b border-red-200">
             <span className="text-sm font-medium text-red-700">{checkIds.size}개 선택됨</span>
             <span className="text-gray-300">|</span>
             {!showBulkConfirm ? (
@@ -469,6 +513,7 @@ export default function ExpenseTable() {
                 <button onClick={() => setShowBulkConfirm(false)} className="flex items-center gap-1 px-3 py-1 bg-gray-200 hover:bg-gray-300 text-gray-600 text-xs font-medium rounded-lg transition-colors"><X size={12} /> 취소</button>
               </div>
             )}
+            {bulkEditControls}
             <button onClick={() => { setCheckIds(new Set()); setShowBulkConfirm(false); }} className="ml-auto text-xs text-gray-400 hover:text-gray-600">선택 해제</button>
           </div>
         )}
@@ -628,7 +673,7 @@ export default function ExpenseTable() {
     <div>
       {/* ── 일괄 삭제 툴바 ── */}
       {someChecked && (
-        <div className="flex items-center gap-3 px-4 py-2.5 bg-red-50 border-b border-red-200">
+        <div className="flex flex-wrap items-center gap-3 px-4 py-2.5 bg-red-50 border-b border-red-200">
           <span className="text-sm font-medium text-red-700">{checkIds.size}개 선택됨</span>
           <span className="text-gray-300">|</span>
           {!showBulkConfirm ? (
@@ -640,7 +685,8 @@ export default function ExpenseTable() {
               <button onClick={() => setShowBulkConfirm(false)} className="flex items-center gap-1 px-3 py-1 bg-gray-200 hover:bg-gray-300 text-gray-600 text-xs font-medium rounded-lg transition-colors"><X size={12} /> 취소</button>
             </div>
           )}
-          <button onClick={() => { setCheckIds(new Set()); setShowBulkConfirm(false); }} className="ml-auto text-xs text-gray-400 hover:text-gray-600">선택 해제</button>
+          {bulkEditControls}
+            <button onClick={() => { setCheckIds(new Set()); setShowBulkConfirm(false); }} className="ml-auto text-xs text-gray-400 hover:text-gray-600">선택 해제</button>
         </div>
       )}
 

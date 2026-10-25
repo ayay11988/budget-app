@@ -18,6 +18,31 @@ function mergeSeedCategories(existing: Category[]): Category[] {
   return missing.length > 0 ? [...existing, ...missing] : existing;
 }
 
+/**
+ * 이미 있는 지출과 겹치는 항목을 빼고 새 항목만 반환
+ * 내역을 알아보기 쉽게 고쳐둔 행도 알아보도록 내역 대신 날짜+금액으로 비교
+ * (정산으로 금액이 바뀐 행은 메모의 실결제 금액으로도 비교,
+ *  같은 날 같은 금액이 여러 건이면 기존 건수만큼만 중복 처리)
+ */
+export function filterNewExpenses<E extends Pick<Expense, 'year' | 'month' | 'day' | 'amount'>>(
+  existing: Expense[],
+  incoming: E[],
+): E[] {
+  const key = (y: number, m: number, d: number, amount: number) => `${y}-${m}-${d}-${amount}`;
+  const pool = new Map<string, number>();
+  const add = (k: string) => pool.set(k, (pool.get(k) ?? 0) + 1);
+  for (const e of existing) {
+    const paid = e.memo?.match(/실결제\s*₩([\d,]+)/);
+    add(key(e.year, e.month, e.day, paid ? parseInt(paid[1].replace(/,/g, ''), 10) : e.amount));
+  }
+  return incoming.filter((e) => {
+    const k = key(e.year, e.month, e.day, e.amount);
+    const n = pool.get(k) ?? 0;
+    if (n > 0) { pool.set(k, n - 1); return false; }
+    return true;
+  });
+}
+
 /** 아직 오지 않은 달(미래)로 잘못 저장된 지출의 연도를 전년도로 보정 */
 function fixFutureExpenses(expenses: Expense[]): Expense[] {
   const now = new Date();
@@ -50,6 +75,7 @@ interface BudgetStore {
   addExpense: (expense: Omit<Expense, 'id' | 'createdAt'>) => void;
   addExpenses: (expenses: Omit<Expense, 'id' | 'createdAt'>[]) => void;
   updateExpense: (id: string, updates: Partial<Expense>) => void;
+  updateExpenses: (ids: string[], updates: (e: Expense) => Partial<Expense>) => void;  // 일괄 수정
   deleteExpense: (id: string) => void;
   deleteExpenses: (ids: string[]) => void;  // 일괄 삭제
 
@@ -130,6 +156,14 @@ export const useBudgetStore = create<BudgetStore>()(
           expenses: state.expenses.map((e) => (e.id === id ? { ...e, ...updates } : e)),
         })),
 
+      updateExpenses: (ids, updates) =>
+        set((state) => {
+          const idSet = new Set(ids);
+          return {
+            expenses: state.expenses.map((e) => (idSet.has(e.id) ? { ...e, ...updates(e) } : e)),
+          };
+        }),
+
       deleteExpense: (id) =>
         set((state) => ({
           expenses: state.expenses.filter((e) => e.id !== id),
@@ -191,13 +225,7 @@ export const useBudgetStore = create<BudgetStore>()(
 
       mergeExpenses: (newExpenses, newCategories, newPersons) =>
         set((state) => {
-          // 날짜+내역+금액 조합이 같으면 중복으로 판단하고 스킵
-          const existingKeys = new Set(
-            state.expenses.map((e) => `${e.date}-${e.item}-${e.amount}`)
-          );
-          const filtered = newExpenses.filter(
-            (e) => !existingKeys.has(`${e.date}-${e.item}-${e.amount}`)
-          );
+          const filtered = filterNewExpenses(state.expenses, newExpenses);
 
           // 카테고리 병합: 이름이 같으면 스킵
           const existingCatNames = new Set(state.categories.map((c) => c.name));

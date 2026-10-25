@@ -7,7 +7,8 @@
 import { useState, useCallback, useEffect } from 'react';
 import { useDropzone } from 'react-dropzone';
 import { useBudgetStore } from '@/lib/store';
-import { extractReceipt, categorizeBatch } from '@/lib/claude';
+import { extractReceipt } from '@/lib/claude';
+import { autoClassify } from '@/lib/autoClassify';
 import { ReceiptItem, PaymentMethod, Purpose } from '@/lib/types';
 import { formatAmount, parseAmount, formatAmountInput, getCurrentYearMonth, getPurposeEmoji } from '@/lib/utils';
 import { X, Upload, Loader2, CheckCircle, Clipboard } from 'lucide-react';
@@ -26,7 +27,8 @@ export default function ReceiptUploader({ onClose }: Props) {
 
   const [isOcrLoading, setIsOcrLoading] = useState(false);
   const [isAdding, setIsAdding] = useState(false);
-  const [items, setItems] = useState<(ReceiptItem & { purpose: Purpose; include: boolean })[]>([]);
+  // purpose '' = 자동 분류 (직접 고르면 그 사용목적 유지)
+  const [items, setItems] = useState<(ReceiptItem & { purpose: Purpose | ''; include: boolean })[]>([]);
 
   // 파일 드롭 처리
   const onDrop = useCallback(async (acceptedFiles: File[]) => {
@@ -38,13 +40,14 @@ export default function ReceiptUploader({ onClose }: Props) {
 
     setIsOcrLoading(true);
     try {
-      const allItems: (ReceiptItem & { purpose: Purpose; include: boolean })[] = [];
+      const allItems: (ReceiptItem & { purpose: Purpose | ''; include: boolean })[] = [];
       for (const file of imageFiles) {
         const extracted = await extractReceipt(file);
         const withDefaults = extracted.map((it) => ({
           ...it,
-          purpose: '생활용' as Purpose,
+          purpose: '' as const,
           include: true,
+          receiptDetails: it.receiptDetails || [],
         }));
         allItems.push(...withDefaults);
       }
@@ -105,22 +108,14 @@ export default function ReceiptUploader({ onClose }: Props) {
 
     setIsAdding(true);
     try {
-      // AI 카테고리 일괄 분류
-      toast('AI가 카테고리를 분류하는 중이에요... ✨', { duration: 2000 });
-      const results = await categorizeBatch(
-        selected.map((it) => ({ item: it.item, place: it.place, amount: it.amount, purpose: it.purpose })),
-        categories
-      );
-
       const today = new Date();
-      const expenses = selected.map((it, i) => {
-        const res = results[i];
+      const drafts = selected.map((it) => {
         const dateMatch = it.date?.match(/(\d{1,2})월\s*(\d{1,2})일/);
         const m = dateMatch ? parseInt(dateMatch[1], 10) : month;
         const d = dateMatch ? parseInt(dateMatch[2], 10) : today.getDate();
 
         return {
-          purpose: it.purpose,
+          purpose: (it.purpose || '생활용') as Purpose,
           date: it.date || `${m}월 ${String(d).padStart(2, '0')}일`,
           year,
           month: m,
@@ -129,13 +124,23 @@ export default function ReceiptUploader({ onClose }: Props) {
           item: it.item,
           place: it.place,
           amount: it.amount,
-          category: res.category ?? '',
+          category: '',
           paymentMethod: (it.method || '기타') as PaymentMethod,
           memo: '',
-          categoryConfidence: res.confidence,
-          categoryReason: res.reason,
+          categoryConfidence: undefined as number | undefined,
+          categoryReason: undefined as string | undefined,
+          receiptDetails: it.receiptDetails || [],
         };
       });
+
+      // 사용목적·종류 자동 분류 (내 기록 → AI). 사용목적을 직접 고른 항목은 그대로 유지
+      toast('사용목적·종류를 분류하는 중이에요...', { duration: 2000 });
+      const { rows: expenses } = await autoClassify(
+        drafts,
+        useBudgetStore.getState().expenses,
+        categories,
+        (i) => selected[i].purpose !== '',
+      );
 
       addExpenses(expenses);
       toast.success(`${selected.length}개 지출이 추가됐어요 🌸`);
@@ -234,12 +239,24 @@ export default function ReceiptUploader({ onClose }: Props) {
                           />
                         </td>
                         <td className="px-2 py-1.5">
-                          <input
-                            type="text"
-                            value={it.item}
-                            onChange={(e) => updateItem(i, { item: e.target.value })}
-                            className="w-28 border border-pink-200 rounded px-1 py-0.5 text-xs"
-                          />
+                          <div className="flex flex-col gap-0.5">
+                            <div className="flex items-center gap-1">
+                              <input
+                                type="text"
+                                value={it.item}
+                                onChange={(e) => updateItem(i, { item: e.target.value })}
+                                className="w-28 border border-pink-200 rounded px-1 py-0.5 text-xs"
+                              />
+                              {it.receiptDetails && it.receiptDetails.length > 0 && (
+                                <span title={`세부내역 ${it.receiptDetails.length}건`} className="cursor-help text-xs">🧾</span>
+                              )}
+                            </div>
+                            {it.receiptDetails && it.receiptDetails.length > 0 && (
+                              <span className="text-[10px] text-gray-400 truncate max-w-[120px]">
+                                {it.receiptDetails.map(d => d.name).join(', ')}
+                              </span>
+                            )}
+                          </div>
                         </td>
                         <td className="px-2 py-1.5">
                           <input
@@ -269,9 +286,10 @@ export default function ReceiptUploader({ onClose }: Props) {
                         <td className="px-2 py-1.5">
                           <select
                             value={it.purpose}
-                            onChange={(e) => updateItem(i, { purpose: e.target.value as Purpose })}
+                            onChange={(e) => updateItem(i, { purpose: e.target.value as Purpose | '' })}
                             className="border border-pink-200 rounded px-1 py-0.5 text-xs"
                           >
+                            <option value="">자동</option>
                             {PURPOSES.map((p) => <option key={p} value={p}>{getPurposeEmoji(p)} {p}</option>)}
                           </select>
                         </td>

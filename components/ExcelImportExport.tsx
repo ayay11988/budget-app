@@ -5,10 +5,11 @@
 'use client';
 
 import { useRef, useState, useEffect } from 'react';
-import { useBudgetStore, getMonthExpenses, applyFilter } from '@/lib/store';
+import { useBudgetStore, getMonthExpenses, applyFilter, filterNewExpenses } from '@/lib/store';
 import { exportToExcel, importFromExcel, detectCardFromFilename } from '@/lib/excel';
+import { autoClassify } from '@/lib/autoClassify';
 import { getMonthLabel } from '@/lib/utils';
-import { Download, Upload, X, AlertCircle, Undo2 } from 'lucide-react';
+import { Download, Upload, X, AlertCircle, Undo2, Loader2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { ImportMode, Expense, Category, Person } from '@/lib/types';
 
@@ -35,8 +36,10 @@ export default function ExcelImportExport() {
     categories: ReturnType<typeof importFromExcel>['categories'];
     persons: ReturnType<typeof importFromExcel>['persons'];
     warnings: string[];
+    explicitPurposeIds: string[];
     detectedCard: string | null;
   } | null>(null);
+  const [isClassifying, setIsClassifying] = useState(false);
 
   // ── 실행취소 스냅샷 ──────────────────────────────
   const [undoSnapshot, setUndoSnapshot] = useState<UndoSnapshot | null>(null);
@@ -108,15 +111,42 @@ export default function ExcelImportExport() {
   }
 
   // ── 가져오기: 모드 선택 후 실행 ──────────────────
-  function handleImportConfirm(mode: ImportMode) {
-    if (!pendingImport) return;
-    const { expenses: newExp, categories: newCats, persons: newPers } = pendingImport;
+  async function handleImportConfirm(mode: ImportMode) {
+    if (!pendingImport || isClassifying) return;
+    const { expenses: parsed, categories: newCats, persons: newPers, explicitPurposeIds } = pendingImport;
+
+    // 병합이면 이미 있는 항목은 미리 빼고 분류 (AI 호출 절약)
+    const candidates = mode === 'merge' ? filterNewExpenses(expenses, parsed) : parsed;
+
+    // 사용목적·종류 자동 분류 (내역·구매처·메모는 그대로)
+    let newExp = candidates;
+    setIsClassifying(true);
+    try {
+      const fixed = new Set(explicitPurposeIds);
+      const result = await autoClassify(
+        candidates,
+        useBudgetStore.getState().expenses,
+        [...categories, ...newCats],
+        (i) => fixed.has(candidates[i].id),
+      );
+      newExp = result.rows;
+      if (result.learned + result.byAi > 0) {
+        toast.success(`이전 기록 기준 ${result.learned}건, AI ${result.byAi}건 자동 분류했어요`, { duration: 3000 });
+      }
+    } catch {
+      toast.error('자동 분류에 실패해서 분류 없이 불러왔어요');
+    } finally {
+      setIsClassifying(false);
+    }
+
+    // 분류하는 동안 바뀌었을 수 있으니 최신 상태 기준으로 적용
+    const latest = useBudgetStore.getState();
 
     // 실행 전 스냅샷 저장 (실행취소용)
     setUndoSnapshot({
-      expenses: [...expenses],
-      categories: [...categories],
-      persons: [...persons],
+      expenses: [...latest.expenses],
+      categories: [...latest.categories],
+      persons: [...latest.persons],
       count: newExp.length,
       mode,
     });
@@ -124,11 +154,11 @@ export default function ExcelImportExport() {
     if (mode === 'overwrite') {
       // 가져온 데이터에 포함된 연월만 교체 — 다른 달 데이터는 그대로 유지
       const importedMonthKeys = new Set(newExp.map((e) => `${e.year}-${e.month}`));
-      const kept = expenses.filter((e) => !importedMonthKeys.has(`${e.year}-${e.month}`));
+      const kept = latest.expenses.filter((e) => !importedMonthKeys.has(`${e.year}-${e.month}`));
       replaceAll(
         [...kept, ...newExp],
-        newCats.length > 0 ? newCats : categories,
-        newPers.length > 0 ? newPers : persons,
+        newCats.length > 0 ? newCats : latest.categories,
+        newPers.length > 0 ? newPers : latest.persons,
       );
       const monthList = Array.from(importedMonthKeys)
         .sort()
@@ -137,7 +167,7 @@ export default function ExcelImportExport() {
       toast.success(`${importedMonthKeys.size}개월 교체 완료 (${monthList}) 🌸`);
     } else {
       mergeExpenses(newExp, newCats, newPers);
-      toast.success(`중복 제외 후 병합했어요 💕`);
+      toast.success(`중복 ${parsed.length - newExp.length}건 제외, ${newExp.length}건 추가했어요`);
     }
 
     setPendingImport(null);
@@ -275,24 +305,29 @@ export default function ExcelImportExport() {
               </div>
             )}
 
-            {pendingImport.expenses.length > 0 && (
+            {pendingImport.expenses.length > 0 && (isClassifying ? (
+              <div className="flex items-center justify-center gap-2 py-6 text-sm text-pink-500">
+                <Loader2 size={16} className="spinner" />
+                사용목적·종류를 자동 분류하는 중이에요...
+              </div>
+            ) : (
               <div className="flex flex-col gap-2">
                 <button
                   onClick={() => handleImportConfirm('merge')}
                   className="w-full px-4 py-3 text-sm text-left bg-green-50 hover:bg-green-100 rounded-xl transition-colors"
                 >
                   <span className="font-medium text-green-700">병합</span>
-                  <p className="text-xs text-gray-500 mt-0.5">기존 데이터 유지 + 새 데이터 추가 (중복 제외)</p>
+                  <p className="text-xs text-gray-500 mt-0.5">기존 데이터 유지 + 새 데이터 추가 (중복 제외, 고쳐둔 내역 그대로)</p>
                 </button>
                 <button
                   onClick={() => handleImportConfirm('overwrite')}
                   className="w-full px-4 py-3 text-sm text-left bg-red-50 hover:bg-red-100 rounded-xl transition-colors"
                 >
                   <span className="font-medium text-red-600">해당 월 교체</span>
-                  <p className="text-xs text-gray-500 mt-0.5">가져온 데이터의 달만 교체 · 다른 달은 유지</p>
+                  <p className="text-xs text-gray-500 mt-0.5">가져온 데이터의 달만 교체 · 그 달에 직접 고친 내역도 지워져요</p>
                 </button>
               </div>
-            )}
+            ))}
           </div>
         </div>
       )}

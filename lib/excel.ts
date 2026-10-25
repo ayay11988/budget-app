@@ -236,6 +236,7 @@ export interface ImportResult {
   categories: Category[];
   persons: Person[];
   warnings: string[];
+  explicitPurposeIds: string[];  // 엑셀에 사용목적이 직접 적혀 있던 지출 id (자동 분류 시 사용목적 유지)
 }
 
 // 파일명에서 카드사 감지 → 지불방법 기본값 반환
@@ -290,6 +291,7 @@ export function importFromExcel(file: ArrayBuffer, defaultPaymentMethod?: string
 
   // ── 지출 데이터 시트 ───────────────────────────
   const expenses: Expense[] = [];
+  const explicitPurposeIds: string[] = [];
   const skipSheets = new Set(['카테고리_설정', '사람_설정']);
   const currentYear = new Date().getFullYear();
 
@@ -385,8 +387,10 @@ export function importFromExcel(file: ArrayBuffer, defaultPaymentMethod?: string
         ? (pmRaw as PaymentMethod)
         : (defaultPaymentMethod as PaymentMethod | undefined) ?? '기타';
 
+      const id = generateId();
+      if (purposeRaw === purpose) explicitPurposeIds.push(id);
       expenses.push({
-        id: generateId(),
+        id,
         purpose,
         date: dateStr,
         year,
@@ -413,5 +417,5 @@ export function importFromExcel(file: ArrayBuffer, defaultPaymentMethod?: string
     }
   }
 
-  return { expenses, categories, persons, warnings };
+  return { expenses, categories, persons, warnings, explicitPurposeIds };
 }
