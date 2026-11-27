@@ -5,6 +5,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import Anthropic from '@anthropic-ai/sdk';
+import { checkSyncKey } from '@/lib/serverAuth';
 
 const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 
@@ -59,6 +60,8 @@ const SYSTEM_PROMPT = `당신은 한국 지출 이미지에서 데이터를 추�
 - 내역은 이미지에 보이는 그대로 정확하게 읽어주세요`;
 
 export async function POST(req: NextRequest) {
+  const denied = checkSyncKey(req);
+  if (denied) return denied;
   try {
     const { base64, mimeType } = await req.json();
 

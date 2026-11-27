@@ -59,7 +59,7 @@ export default function ReceiptUploader({ onClose }: Props) {
         toast.success(`${allItems.length}개 항목을 인식했어요 ✨`);
       }
     } catch (err) {
-      toast.error('영수증 인식에 실패했어요 😢');
+      toast.error(err instanceof Error && err.message ? err.message : '영수증 인식에 실패했어요 😢');
     } finally {
       setIsOcrLoading(false);
     }

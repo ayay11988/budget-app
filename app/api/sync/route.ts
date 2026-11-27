@@ -6,10 +6,13 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { put, list } from '@vercel/blob';
+import { checkSyncKey } from '@/lib/serverAuth';
 
 const BLOB_PATH = 'budget-data.json';
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  const denied = checkSyncKey(req);
+  if (denied) return denied;
   if (!process.env.BLOB_READ_WRITE_TOKEN) {
     return NextResponse.json(
       { data: null, noKv: true, error: 'Vercel Blob이 설정되지 않았어요' },
@@ -38,6 +41,8 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
+  const denied = checkSyncKey(req);
+  if (denied) return denied;
   if (!process.env.BLOB_READ_WRITE_TOKEN) {
     return NextResponse.json({ ok: false, noKv: true }, { status: 503 });
   }

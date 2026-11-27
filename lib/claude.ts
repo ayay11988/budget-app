@@ -5,6 +5,9 @@
 // ===================================================
 
 import { CategorizationResult, Category, ReceiptItem } from './types';
+import { syncKeyHeaders } from './syncKey';
+
+const LOCKED_MESSAGE = '잠금 비밀번호가 필요해요. 위쪽 구름 버튼을 눌러 입력해주세요';
 
 // ── 카테고리 자동 분류 ────────────────────────────────
 export async function categorizeExpense(params: {
@@ -16,10 +19,11 @@ export async function categorizeExpense(params: {
 }): Promise<CategorizationResult> {
   const res = await fetch('/api/categorize', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...syncKeyHeaders() },
     body: JSON.stringify(params),
   });
 
+  if (res.status === 401) throw new Error(LOCKED_MESSAGE);
   if (!res.ok) {
     throw new Error('카테고리 분류에 실패했어요 😢');
   }
@@ -59,10 +63,11 @@ export async function extractReceipt(file: File): Promise<ReceiptItem[]> {
 
   const res = await fetch('/api/extract-receipt', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...syncKeyHeaders() },
     body: JSON.stringify({ base64, mimeType }),
   });
 
+  if (res.status === 401) throw new Error(LOCKED_MESSAGE);
   if (!res.ok) {
     throw new Error('영수증 인식에 실패했어요 😢');
   }

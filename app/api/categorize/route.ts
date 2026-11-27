@@ -5,6 +5,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import Anthropic from '@anthropic-ai/sdk';
+import { checkSyncKey } from '@/lib/serverAuth';
 
 const client = new Anthropic({
   apiKey: process.env.ANTHROPIC_API_KEY,
@@ -40,6 +41,8 @@ const SYSTEM_PROMPT = `당신은 한국어 가계부의 카테고리 분류기�
 목록에 없으면 {"category": null, "purpose": null, "confidence": 0, "reason": "적합한 카테고리 없음"} 반환.`;
 
 export async function POST(req: NextRequest) {
+  const denied = checkSyncKey(req);
+  if (denied) return denied;
   try {
     const { item, place, amount, purpose, categories } = await req.json();
 

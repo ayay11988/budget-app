@@ -16,7 +16,7 @@ import ExpenseTable from '@/components/ExpenseTable';
 import FilterBar from '@/components/FilterBar';
 import ReceiptUploader from '@/components/ReceiptUploader';
 import ExcelImportExport from '@/components/ExcelImportExport';
-import { Settings, Camera, BarChart2, RefreshCw, Cloud, CloudOff } from 'lucide-react';
+import { Settings, Camera, BarChart2, RefreshCw, Cloud, CloudOff, Lock } from 'lucide-react';
 import { useCloudSync, useSyncStatus, triggerCloudLoad } from '@/hooks/useCloudSync';
 
 export default function HomePage() {
@@ -83,6 +83,7 @@ export default function HomePage() {
           <button
             onClick={() => triggerCloudLoad()}
             title={
+              syncStatus === 'locked' ? '동기화 잠김 — 클릭해서 비밀번호 입력' :
               syncStatus === 'no-kv' ? 'Vercel KV 미설정 — 클릭해서 안내 보기' :
               syncStatus === 'error' ? '동기화 오류 — 클릭해서 재시도' :
               syncStatus === 'saving' ? '저장 중...' :
@@ -90,14 +91,18 @@ export default function HomePage() {
               '클라우드 동기화 — 클릭해서 지금 불러오기'
             }
             className={`p-1.5 rounded-xl transition-colors ${
-              syncStatus === 'no-kv' || syncStatus === 'error'
+              syncStatus === 'locked'
+                ? 'text-amber-500 hover:bg-amber-50'
+                : syncStatus === 'no-kv' || syncStatus === 'error'
                 ? 'text-red-400 hover:bg-red-50'
                 : syncStatus === 'loading' || syncStatus === 'saving'
                 ? 'text-blue-400 animate-pulse'
                 : 'text-gray-400 hover:text-blue-500 hover:bg-blue-50'
             }`}
           >
-            {syncStatus === 'no-kv' || syncStatus === 'error'
+            {syncStatus === 'locked'
+              ? <Lock size={16} />
+              : syncStatus === 'no-kv' || syncStatus === 'error'
               ? <CloudOff size={16} />
               : syncStatus === 'loading' || syncStatus === 'saving'
               ? <RefreshCw size={16} className="animate-spin" />
