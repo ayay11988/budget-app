@@ -252,8 +252,10 @@ export const useBudgetStore = create<BudgetStore>()(
         if (Array.isArray(state.expenses)) {
           state.expenses = fixFutureExpenses(state.expenses as Expense[]);
         }
-        // 새 기본 카테고리 병합
-        if (Array.isArray(state.categories)) {
+        // 새 기본 카테고리 병합 — 버전 3 이전 사용자에게만 한 번 적용
+        // (그 뒤로는 사용자가 지운 기본 카테고리가 업데이트 때 되살아나지 않도록 다시 채우지 않음.
+        //  앞으로 기본 카테고리를 새로 추가할 땐 그 카테고리만 이름으로 지정해서 넣을 것)
+        if (_version < 3 && Array.isArray(state.categories)) {
           state.categories = mergeSeedCategories(state.categories as Category[]);
         }
         return state;
